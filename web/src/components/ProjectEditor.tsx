@@ -28,8 +28,41 @@ const MODE_OPTIONS: { value: ProjectMode; label: string }[] = [
 ]
 
 const NATURE_OPTIONS: { value: ProjectNature; label: string }[] = [
-  { value: 'good', label: '好习惯' },
-  { value: 'bad', label: '坏习惯' },
+  { value: 'good', label: '养成' },
+  { value: 'bad', label: '守戒' },
+]
+
+/**
+ * A ready-made habit: tap it and the form fills in, then the user tweaks.
+ * Templates are starting points, not presets that lock the form — every
+ * field stays editable afterwards.
+ */
+type HabitTemplate = {
+  name: string
+  icon: string
+  schedule: ScheduleType
+  mode: ProjectMode
+  target: number
+  unit: string
+  /** Only meaningful with the weekdays schedule. */
+  weekdays?: number[]
+  notePrompt?: string
+}
+
+const GOOD_TEMPLATES: HabitTemplate[] = [
+  { name: '喝水', icon: '💧', schedule: 'daily', mode: 'value', target: 8, unit: '杯' },
+  { name: '冥想', icon: '🧘', schedule: 'daily', mode: 'check', target: 1, unit: '次' },
+  { name: '晨跑', icon: '🏃', schedule: 'daily', mode: 'value', target: 5, unit: '公里' },
+  { name: '阅读', icon: '📖', schedule: 'daily', mode: 'value', target: 30, unit: '分钟' },
+  { name: '健身', icon: '💪', schedule: 'weekdays', mode: 'check', target: 1, unit: '次', weekdays: [2, 4, 6] },
+  { name: '背单词', icon: '📝', schedule: 'daily', mode: 'check', target: 1, unit: '次', notePrompt: '今天背了哪些词？' },
+]
+
+const BAD_TEMPLATES: HabitTemplate[] = [
+  { name: '熬夜', icon: '🦉', schedule: 'daily', mode: 'check', target: 1, unit: '次', notePrompt: '是什么让你熬夜？' },
+  { name: '抽烟', icon: '🚬', schedule: 'daily', mode: 'check', target: 1, unit: '次' },
+  { name: '刷短视频', icon: '📱', schedule: 'daily', mode: 'check', target: 1, unit: '次', notePrompt: '刷了多久？' },
+  { name: '喝酒', icon: '🍺', schedule: 'daily', mode: 'check', target: 1, unit: '次' },
 ]
 
 /**
@@ -38,9 +71,12 @@ const NATURE_OPTIONS: { value: ProjectNature; label: string }[] = [
  * server's rules with Chinese messages; server field errors still land under
  * the right inputs, so the two ends cannot drift into contradicting the user.
  *
- * The nature picker decides whether the project is a habit to build or to
- * break. A bad habit records occurrences (check mode, no target) and cannot
- * use the interval_hours countdown, so those controls hide when it is chosen.
+ * A new project is two steps: first pick the direction (build or abstain),
+ * then the form adapts to it. A bad habit records occurrences (check mode,
+ * no target) and cannot use the interval_hours countdown, so those controls
+ * hide when abstention is chosen, and the supplement prompt turns into a
+ * lapse question. Editing an existing project knows its nature and skips
+ * the choice screen.
  */
 export function ProjectEditor({ projectId }: { projectId: string }) {
   const { projects, categories, today, refresh, toast } = useApp()
@@ -64,7 +100,9 @@ export function ProjectEditor({ projectId }: { projectId: string }) {
     existing?.color ?? pickUnusedColor(usedColors),
   )
   const [categoryId, setCategoryId] = useState(existing?.categoryId ?? '')
-  const [nature, setNature] = useState<ProjectNature>(existing?.nature ?? 'good')
+  // New projects pick the direction on a choice screen first; an edit knows
+  // its nature already. null means "not chosen yet".
+  const [nature, setNature] = useState<ProjectNature | null>(existing?.nature ?? null)
   const [schedule, setSchedule] = useState<ScheduleType>(existing?.schedule ?? 'daily')
   const [mode, setMode] = useState<ProjectMode>(existing?.mode ?? 'check')
   const [prerequisites, setPrerequisites] = useState<string[]>(existing?.prerequisites ?? [])
@@ -161,6 +199,9 @@ export function ProjectEditor({ projectId }: { projectId: string }) {
   }
 
   const submit = async () => {
+    // The choice screen guarantees a direction before the form renders; the
+    // guard keeps the payload honest even if that ordering ever changes.
+    if (nature === null) return
     const problems = validate()
     setErrors(problems)
     if (Object.keys(problems).length > 0) return
@@ -204,9 +245,52 @@ export function ProjectEditor({ projectId }: { projectId: string }) {
     }
   }
 
+  // A template fills the form in one tap; the user keeps full control of
+  // every field afterwards. The direction was chosen before the form, so the
+  // template list always matches the nature already on screen.
+  const applyTemplate = (tpl: HabitTemplate) => {
+    setName(tpl.name)
+    setIcon(tpl.icon)
+    setSchedule(tpl.schedule)
+    setMode(tpl.mode)
+    setTarget(String(tpl.target))
+    setUnit(tpl.unit)
+    setWeekdays(tpl.weekdays ?? [1, 3, 5])
+    setNotePrompt(tpl.notePrompt ?? '')
+  }
+
   const toggleWeekday = (day: number) => {
     setWeekdays((current) =>
       current.includes(day) ? current.filter((d) => d !== day) : [...current, day].toSorted((a, b) => a - b),
+    )
+  }
+
+  // Step one for a new project: the direction decides what the form below
+  // offers, so asking it first spares the user a wall of fields that half
+  // apply. Both buttons mirror the Today page's two block names.
+  if (nature === null) {
+    return (
+      <div className="view editor" data-ink={color}>
+        <EditorBack />
+        <h1 className="view-title">新建项目</h1>
+        <p className="sheet-note">先选方向，表单会按你的选择来准备。</p>
+        <div className="nature-choice">
+          <button type="button" className="nature-choice-card" data-nature="good" onClick={() => chooseNature('good')}>
+            <span className="nature-choice-icon" aria-hidden="true">🌱</span>
+            <span className="nature-choice-body">
+              <span className="nature-choice-title">我要养成一个习惯</span>
+              <span className="nature-choice-desc">打卡累计进度，坚持完成才算成功。</span>
+            </span>
+          </button>
+          <button type="button" className="nature-choice-card" data-nature="bad" onClick={() => chooseNature('bad')}>
+            <span className="nature-choice-icon" aria-hidden="true">🛡️</span>
+            <span className="nature-choice-body">
+              <span className="nature-choice-title">我要戒除一个习惯</span>
+              <span className="nature-choice-desc">记录每次破戒，坚持不做才算成功。</span>
+            </span>
+          </button>
+        </div>
+      </div>
     )
   }
 
@@ -214,6 +298,22 @@ export function ProjectEditor({ projectId }: { projectId: string }) {
     <div className="view editor" data-ink={color}>
       <EditorBack />
       <h1 className="view-title">{existing === undefined ? '新建项目' : '编辑项目'}</h1>
+
+      {/* The template library: common habits one tap away. New projects only —
+          an edit already has its own shape, and presets must not overwrite it. */}
+      {existing === undefined ? (
+        <div className="template-row" role="group" aria-label="常用模板">
+          <span className="template-label">常用模板</span>
+          <div className="template-chips">
+            {(bad ? BAD_TEMPLATES : GOOD_TEMPLATES).map((tpl) => (
+              <button key={tpl.name} type="button" className="template-chip" onClick={() => applyTemplate(tpl)}>
+                <span aria-hidden="true">{tpl.icon}</span> {tpl.name}
+              </button>
+            ))}
+          </div>
+          <span className="template-hint">点一下即填好，仍可修改</span>
+        </div>
+      ) : null}
 
       {/* Native constraint validation would block submit before our Chinese
           field messages can render; validate() is the single reporting path. */}
@@ -249,16 +349,16 @@ export function ProjectEditor({ projectId }: { projectId: string }) {
         </Field>
 
         <Field
-          label="补充说明提示（可选）"
+          label={bad ? '破戒原因提示（可选）' : '补充说明提示（可选）'}
           htmlFor="p-note-prompt"
           error={errors['notePrompt']}
-          hint="打卡时显示为补充说明的标题，例如「什么时候睡的？睡了多久？」"
+          hint={bad ? '破戒打卡时显示为补充说明的标题，例如「是什么让你破戒？」' : '打卡时显示为补充说明的标题，例如「什么时候睡的？睡了多久？」'}
         >
           <Input
             id="p-note-prompt"
             value={notePrompt}
             maxLength={40}
-            placeholder="例如：什么时候睡的？睡了多久？"
+            placeholder={bad ? '例如：是什么让你破戒？' : '例如：什么时候睡的？睡了多久？'}
             onChange={(event) => setNotePrompt(event.target.value)}
           />
         </Field>
@@ -278,10 +378,10 @@ export function ProjectEditor({ projectId }: { projectId: string }) {
           label="习惯性质"
           hint={bad ? '坏习惯：记录每次破戒，坚持不做才算成功' : '好习惯：打卡累计进度，达到目标即完成'}
         >
-          <Segmented options={NATURE_OPTIONS} value={nature} onChange={chooseNature} ariaLabel="习惯性质" />
+          <Segmented options={NATURE_OPTIONS} value={nature ?? 'good'} onChange={chooseNature} ariaLabel="习惯性质" />
         </Field>
 
-        <Field label="打卡频率">
+        <Field label={bad ? '记录节奏' : '打卡频率'}>
           <Segmented options={scheduleOptions} value={schedule} onChange={setSchedule} ariaLabel="打卡频率" />
         </Field>
 

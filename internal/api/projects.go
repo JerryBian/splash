@@ -54,22 +54,34 @@ type projectStatus struct {
 	Unmet         []string `json:"unmet"`
 	PendingPosts  []string `json:"pendingPosts"`
 	BrokenPosts   []string `json:"brokenPosts"`
+	// LastLapseDate is the most recent lapse date for a bad habit; empty means
+	// it has never lapsed. DaysSinceLapse counts the days since that lapse,
+	// 0 for today or never. Today's lapse chip reads both off the list
+	// response.
+	LastLapseDate  string `json:"lastLapseDate"`
+	DaysSinceLapse int    `json:"daysSinceLapse"`
+	// BackfillDate names a past day worth recording for ("" = nothing to
+	// backfill); the Today card's 「昨天漏了？可补签」 chip reads it.
+	BackfillDate string `json:"backfillDate"`
 }
 
 func toProjectStatus(s store.Summary) *projectStatus {
 	out := &projectStatus{
-		Status:       s.Status,
-		PeriodStart:  s.PeriodStart,
-		PeriodEnd:    s.PeriodEnd,
-		Value:        s.Value,
-		Target:       s.Target,
-		TodayValue:   s.TodayValue,
-		Count:        s.Count,
-		Streak:       s.Streak,
-		BestStreak:   s.BestStreak,
-		Unmet:        s.Unmet,
-		PendingPosts: s.PendingPosts,
-		BrokenPosts:  s.BrokenPosts,
+		Status:         s.Status,
+		PeriodStart:    s.PeriodStart,
+		PeriodEnd:      s.PeriodEnd,
+		Value:          s.Value,
+		Target:         s.Target,
+		TodayValue:     s.TodayValue,
+		Count:          s.Count,
+		Streak:         s.Streak,
+		BestStreak:     s.BestStreak,
+		Unmet:          s.Unmet,
+		PendingPosts:   s.PendingPosts,
+		BrokenPosts:    s.BrokenPosts,
+		LastLapseDate:  s.LastLapseDate,
+		DaysSinceLapse: s.DaysSinceLapse,
+		BackfillDate:   s.BackfillDate,
 	}
 	if out.Unmet == nil {
 		out.Unmet = []string{}

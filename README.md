@@ -1,28 +1,32 @@
-# splash · 水花打卡
+# splash
+
+[简体中文](README.zh-CN.md)
 
 A self-hosted habit tracker that feels like stamping ink on paper. Tap a habit
 and a seal presses onto the card; build good habits, break bad ones, and watch
 your streaks grow.
 
-One executable holds the whole app — the web UI and the database are baked in,
-so there is nothing to install beside the file itself. The interface is
-Chinese; it runs comfortably on a phone, a tablet or a desktop.
+One executable holds the whole app — the web UI is embedded, SQLite runs in
+process, and there is nothing to install beside the file itself. The interface
+is Chinese; it runs comfortably on a phone, a tablet or a desktop.
 
 [![Release](https://github.com/JerryBian/splash/actions/workflows/release.yml/badge.svg)](https://github.com/JerryBian/splash/actions/workflows/release.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 ## Highlights
 
-- **Good habits and bad habits.** Mark a project as something to build (好习惯)
-  or to break (坏习惯, like 熬夜). For a bad habit a tap records a lapse, your
-  streak counts the days you stayed clean, and lapses are tallied apart from
-  achievements so the two never blur together.
+- **Good habits and bad habits.** Mark a project as a good habit to build or a
+  bad habit to break, like staying up late. Today keeps the two apart in two
+  tabs. For a bad habit a tap records a lapse; your streak counts the days you
+  stayed clean, and lapses are tallied apart from achievements so the two never
+  blur together.
 - **Schedules that fit real life.** Daily, chosen weekdays, weekly, monthly,
   every N days or every N hours — as a simple tick or a measured goal (8 cups,
-  30 minutes, 5 km).
-- **Supplements, not clock fields.** Any check-in can carry a free-text note, and
-  a project can define its own prompt — "什么时候睡的？睡了多久？" — which becomes
-  the note heading in the record sheet and is stored with each record.
+  30 minutes, 5 km). Start from a habit template or tune every field yourself.
+- **Supplements, not clock fields.** Any check-in can carry a free-text note, a
+  mood and a proof photo, and a project can define its own note prompt —
+  "When did you go to bed? How long did you sleep?" — which becomes the note
+  heading in the record sheet and is stored with each record.
 - **Achievements.** Milestone badges for streaks, completed periods, check-in
   counts, interval punctuality and fulfilled follow-ups.
 - **Pinned and photographed.** Pin a habit to the top of Today so the few that
@@ -31,21 +35,25 @@ Chinese; it runs comfortably on a phone, a tablet or a desktop.
 - **Forgiving history.** Backfill a forgotten day, excuse a day without breaking
   a streak, undo a record. Browse years of history in the calendar, not just the
   last few weeks.
-- **One-click reset.** From 我的 → 危险操作, re-enter the administrator password
-  to delete the SQLite file and start over; demo data is restored when demo
-  seeding is enabled.
-- **Same-day links.** Require a habit before another (前置) or commit to one
-  after it (后置) — "if I run today, I must sleep on time." Links are chainable
-  and cycle-free; checking ahead of a prerequisite records an order violation,
-  while a follow-up left undone records an unfulfilled commitment. Both clear
-  when the missing day is backfilled.
+- **One-click reset.** From Me → Danger zone, re-enter the administrator
+  password to delete the SQLite file and start over; demo data is restored when
+  demo seeding is enabled.
+- **Same-day links.** Require a habit before another (prerequisite) or commit to
+  one after it (postrequisite) — "if I run today, I must sleep on time." Links
+  are chainable and cycle-free; checking ahead of a prerequisite records an
+  order violation, while a follow-up left undone records an unfulfilled
+  commitment. Both clear when the missing day is backfilled.
 - **Statistics that mean something.** Streaks, completion and clean rates, a
   stamp calendar, trends, activity heatmap, category breakdown and a leaderboard.
+  A weekly review compares the latest week with the one before, and each
+  project's page charts its mood track.
 - **Yours alone.** The whole app sits behind one admin login. No anonymous
   access, no telemetry, no third-party requests — your data stays in a local
   SQLite file.
 - **A face with personality.** Sixteen inks, a grouped icon picker, light/dark/
-  system themes, and a layout that adapts from phone to widescreen.
+  system themes, and a layout that adapts from phone to widescreen. Install the
+  web app from your browser: the manifest and service worker come with the
+  binary.
 
 ## Quick start
 
@@ -114,3 +122,7 @@ The full list (timeouts, CORS, logging, sessions) is in
 ## License
 
 MIT — see [LICENSE](LICENSE).
+
+---
+
+This README exists in English and Chinese; when you change one, update the other.

@@ -91,11 +91,40 @@ export function ProjectCard({
           <span className="card-sub">
             {scheduleLabel(project)}
             {status !== undefined && status.streak > 0 ? (
-              <span className="card-streak" title={bad ? `坚持 ${status.streak} 个周期` : `连续 ${status.streak} 个周期`}>
-                🔥{status.streak}
+              <span className="card-streak" title={bad ? `已守住 ${status.streak} 个周期` : `连续 ${status.streak} 个周期`}>
+                {bad ? '🛡' : '🔥'}{status.streak}
               </span>
             ) : null}
           </span>
+          {bad && typeof status?.lastLapseDate === 'string' && status.lastLapseDate !== '' ? (
+            // The abstention narrative: when the run ended and how long it has
+            // been clean since. A lapse today is the failure state itself.
+            // The typeof guard keeps a missing field from reading as
+            // "上次破戒 undefined 天前".
+            <span className="card-lapse" data-kind={lapsed ? 'today' : 'past'}>
+              {lapsed ? '今日破戒' : `上次破戒 ${status.daysSinceLapse} 天前`}
+            </span>
+          ) : null}
+          {!bad &&
+          status !== undefined &&
+          status.streak >= 3 &&
+          (status.status === 'pending' || status.status === 'partial') &&
+          (project.schedule === 'daily' || project.schedule === 'weekdays') ? (
+            // Streak-at-risk nudge: a day-granular habit with a run worth
+            // protecting that is not yet done today. Amber, never red — the
+            // day is still open.
+            <span className="card-risk" title={`今天完成即可延续连续 ${status.streak} 天`}>
+              今天打卡 · 保住连续 {status.streak} 天
+            </span>
+          ) : null}
+          {!bad && status !== undefined && status.backfillDate !== '' ? (
+            // The backfill offer: yesterday carried an obligation that never
+            // landed. Tapping the card opens the detail, where yesterday's
+            // calendar cell records it.
+            <span className="card-backfill" title="打开详情，点昨天的格子补记">
+              昨天漏了？可补签
+            </span>
+          ) : null}
           {status !== undefined && status.unmet.length > 0 ? (
             <span className="card-gate" title="前置项目今天还没完成">
               <LockIcon size={11} /> 需先完成 {status.unmet.length} 个前置

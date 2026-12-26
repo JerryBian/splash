@@ -191,3 +191,6 @@ to HTTP status.
 - Comments/docs explain reasoning, not mechanics.
 - Release notes are generated from the commits since the previous tag
   (`release.yml`) — don't hardcode a repeating description.
+- **READMEs stay in sync.** `README.md` is the English default and stays
+  English-only apart from the link to `README.zh-CN.md`. Any README change
+  updates both files in the same change, with matching sections and links.

@@ -307,7 +307,7 @@ async function release() {
 
     await compile({ goos, goarch, goarm, out: join(stage, exeName(goos)), info })
 
-    const extras = ['README.md', 'LICENSE', 'AGENTS.md']
+    const extras = ['README.md', 'README.zh-CN.md', 'LICENSE', 'AGENTS.md']
     for (const name of extras) {
       const source = join(ROOT, name)
       if (existsSync(source)) await cp(source, join(stage, name))

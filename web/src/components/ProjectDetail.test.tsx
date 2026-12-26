@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { AppProvider } from '../hooks/useApp'
@@ -6,7 +6,7 @@ import { stubFetch } from '../test/http'
 import { invalidate } from '../lib/async'
 import { makeBootstrap, makeProject, makeStatus, TEST_TODAY } from '../test/fixtures'
 import { ProjectDetail } from './ProjectDetail'
-import type { ProjectStats } from '../api/types'
+import type { Project, ProjectStats } from '../api/types'
 
 // The useLoaded cache is module-level; clear it so each test fetches fresh.
 beforeEach(() => invalidate(''))
@@ -30,6 +30,38 @@ function makeStats(project = makeProject()): ProjectStats {
 
 // A project that started years ago, so the calendar can step back past years.
 const oldProject = makeProject({ startDate: '2024-01-01' })
+
+function badStats(overrides: Partial<ProjectStats['summary']> = {}, recent: ProjectStats['recent'] = []) {
+  const quit = makeProject({ id: 'p-quit', name: '不吸烟', nature: 'bad' })
+  const stats = makeStats(quit)
+  stats.summary = makeStatus(overrides)
+  stats.totals = { ...stats.totals, checkins: recent.length }
+  stats.recent = recent
+  return { quit, stats }
+}
+
+function lapse(id: string, day: string, note?: string) {
+  return {
+    id, projectId: 'p-quit', value: 1, localDate: day, checkedAt: '', tzOffset: 0,
+    note, backfilled: false, violated: false, hasPhoto: false, unmet: [], postUnmet: [], postPending: [],
+    createdAt: '',
+  }
+}
+
+function renderDetail(quit: Project, stats: ProjectStats) {
+  stubFetch({
+    '/api/v1/projects/p-quit/stats': stats,
+    '/api/v1/projects/p-quit/checkins': { checkins: [] },
+    '/api/v1/projects/p-quit/skips': { skips: [] },
+  })
+  return act(async () => {
+    render(
+      <AppProvider initial={makeBootstrap({ projects: [quit] })}>
+        <ProjectDetail projectId="p-quit" />
+      </AppProvider>,
+    )
+  })
+}
 
 describe('ProjectDetail history', () => {
   it('steps the calendar back to a past year and fetches that year', async () => {
@@ -132,5 +164,100 @@ describe('ProjectDetail history', () => {
     expect(screen.getByText('未兑现：准时睡觉')).toBeInTheDocument()
     expect(screen.getAllByText(/准时睡觉/).length).toBeGreaterThan(0)
     expect(screen.getByText('待兑现')).toBeInTheDocument()
+  })
+})
+
+describe('ProjectDetail mood track', () => {
+  it('shows the moods recorded with check-ins, newest day first', async () => {
+    const stats = makeStats(oldProject)
+    stats.recent = [
+      {
+        id: 'c1', projectId: 'p-1', value: 1, localDate: TEST_TODAY, checkedAt: '', tzOffset: 0,
+        mood: '😄', backfilled: false, violated: false, hasPhoto: false, unmet: [], postUnmet: [], postPending: [],
+        createdAt: '',
+      },
+      {
+        id: 'c2', projectId: 'p-1', value: 1, localDate: '2026-11-20', checkedAt: '', tzOffset: 0,
+        mood: '😪', backfilled: false, violated: false, hasPhoto: false, unmet: [], postUnmet: [], postPending: [],
+        createdAt: '',
+      },
+      // No mood recorded: this day must never appear as a gap.
+      {
+        id: 'c3', projectId: 'p-1', value: 1, localDate: '2026-11-19', checkedAt: '', tzOffset: 0,
+        backfilled: false, violated: false, hasPhoto: false, unmet: [], postUnmet: [], postPending: [],
+        createdAt: '',
+      },
+    ]
+    stubFetch({
+      '/api/v1/projects/p-1/stats': stats,
+      '/api/v1/projects/p-1/checkins': { checkins: [] },
+      '/api/v1/projects/p-1/skips': { skips: [] },
+    })
+    await act(async () => {
+      render(
+        <AppProvider initial={makeBootstrap({ projects: [oldProject] })}>
+          <ProjectDetail projectId="p-1" />
+        </AppProvider>,
+      )
+    })
+
+    const region = screen.getByRole('region', { name: '心情轨迹' })
+    expect(within(region).getByText('😄')).toBeInTheDocument()
+    expect(within(region).getByText('😪')).toBeInTheDocument()
+    // Two moods, two cells: the moodless day is absent, not padded.
+    expect(region.querySelectorAll('.mood-cell')).toHaveLength(2)
+  })
+
+  it('stays hidden while no mood has been recorded', async () => {
+    stubFetch({
+      '/api/v1/projects/p-1/stats': makeStats(oldProject),
+      '/api/v1/projects/p-1/checkins': { checkins: [] },
+      '/api/v1/projects/p-1/skips': { skips: [] },
+    })
+    await act(async () => {
+      render(
+        <AppProvider initial={makeBootstrap({ projects: [oldProject] })}>
+          <ProjectDetail projectId="p-1" />
+        </AppProvider>,
+      )
+    })
+    expect(screen.queryByRole('region', { name: '心情轨迹' })).not.toBeInTheDocument()
+  })
+})
+
+describe('ProjectDetail lapse timeline', () => {
+  it('shows lapse recency and the newest lapses with their notes', async () => {
+    const { quit, stats } = badStats(
+      { status: 'missed', lastLapseDate: '2026-11-20', daysSinceLapse: 1 },
+      [lapse('c1', '2026-11-20', '饭后想提提神'), lapse('c2', '2026-11-10')],
+    )
+    await renderDetail(quit, stats)
+
+    const region = screen.getByRole('region', { name: '破戒记录' })
+    expect(screen.getByText(/上次破戒/)).toBeInTheDocument()
+    expect(screen.getByText(/1 天前/)).toBeInTheDocument()
+    expect(within(region).getByText('饭后想提提神')).toBeInTheDocument()
+    // The note is the supplement field: it must never look lost, even when
+    // the timeline shows the row.
+    expect(within(region).getByText('没有写原因')).toBeInTheDocument()
+  })
+
+  it('marks today\'s lapse as the failure state', async () => {
+    const { quit, stats } = badStats(
+      { status: 'missed', lastLapseDate: TEST_TODAY, daysSinceLapse: 0 },
+      [lapse('c1', TEST_TODAY, '熬夜赶工')],
+    )
+    await renderDetail(quit, stats)
+
+    const line = screen.getByText('今天破戒了，明天重新守起。')
+    expect(line).toHaveAttribute('data-today', 'true')
+  })
+
+  it('stays neutral for a habit that never lapsed', async () => {
+    const { quit, stats } = badStats()
+    await renderDetail(quit, stats)
+
+    expect(screen.getByText('至今没有破戒记录，继续保持。')).toBeInTheDocument()
+    expect(screen.getByText('还没有破戒')).toBeInTheDocument()
   })
 })

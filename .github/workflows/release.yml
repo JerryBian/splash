@@ -15,7 +15,10 @@ name: Release
 #
 # Versioning is semver, the industry default: patch bumps on every push,
 # [minor] / [major] in the head commit message bump those components, and
-# workflow_dispatch can pin an exact version. First ever release is v0.1.0.
+# workflow_dispatch can pin an exact version. SPLASH_BASELINE_VERSION (env of
+# the `version` job's Resolve semver step) is the floor: the first release is
+# this, and an automatic bump never lands below it — raise it to move the
+# version line up, e.g. start at 1.0.0.
 #
 # The verify gate runs the same six checks as ci.yml, so a push that breaks
 # tests never publishes anything.
@@ -107,8 +110,29 @@ jobs:
 
       - name: Resolve semver
         id: v
+        env:
+          # Version floor for automatic releases. The first release is this
+          # value, and an auto-computed bump is raised to it when lower.
+          # Raise it to move the version line up (e.g. 1.0.0 or 2.0.0); it
+          # cannot move versions backwards. Explicit `v*` tags and
+          # workflow_dispatch inputs still publish exactly what they say.
+          SPLASH_BASELINE_VERSION: '1.0.0'
         run: |
           set -euo pipefail
+          # semver_ge A B: succeeds when A >= B. Both are strictly X.Y.Z.
+          semver_ge() {
+            local -a a b
+            local i
+            IFS=. read -r -a a <<< "$1"
+            IFS=. read -r -a b <<< "$2"
+            for i in 0 1 2; do
+              if (( a[i] != b[i] )); then
+                (( a[i] > b[i] ))
+                return
+              fi
+            done
+            return 0
+          }
           if [ "$GITHUB_REF_TYPE" = "tag" ]; then
             version="${GITHUB_REF_NAME#v}"
           elif [ -n "${{ inputs.version }}" ]; then
@@ -117,7 +141,7 @@ jobs:
             git fetch --tags --force --quiet
             latest="$(git tag -l 'v[0-9]*' | sed 's/^v//' | sort -V | tail -n1)"
             if [ -z "$latest" ]; then
-              version="0.1.0"
+              version="$SPLASH_BASELINE_VERSION"
             else
               IFS='.' read -r ma mi pa <<< "$latest"
               msg="$(git log -1 --pretty=%B)"
@@ -127,6 +151,12 @@ jobs:
                 *)           pa=$((pa + 1)) ;;
               esac
               version="$ma.$mi.$pa"
+              # The baseline is a floor, not a reset: v0.1.x can jump to
+              # v1.0.0 on the next auto release, then ordinary bumps continue
+              # from the new tag. A baseline below the latest tag does nothing.
+              if ! semver_ge "$version" "$SPLASH_BASELINE_VERSION"; then
+                version="$SPLASH_BASELINE_VERSION"
+              fi
             fi
           fi
           if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then

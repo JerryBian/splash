@@ -352,9 +352,10 @@ func TestOverviewSplitsGoodAndBad(t *testing.T) {
 	if overview.Totals.MonthCheckins != 3 || overview.Totals.MonthSlips != 1 {
 		t.Errorf("month = %+v, want 3/1", overview.Totals)
 	}
-	// Today: the good habit is done, the bad habit is clean (held) → both done.
-	if overview.Today.Done != 2 || overview.Today.Total != 2 || overview.Today.Slipped != 0 {
-		t.Errorf("today = %+v, want 2 done / 2 total / 0 slipped", overview.Today)
+	// Today: the good habit is done, the bad habit is clean (held). The two
+	// blocks keep their own counters: 1 done (build) / 1 guarding (abstention).
+	if overview.Today.Done != 1 || overview.Today.Guarding != 1 || overview.Today.Total != 2 || overview.Today.Slipped != 0 {
+		t.Errorf("today = %+v, want 1 done / 1 guarding / 2 total / 0 slipped", overview.Today)
 	}
 	// The activity heat counts good check-ins; the lapse rides as slips.
 	var activityGood, activitySlips int

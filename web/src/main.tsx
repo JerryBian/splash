@@ -19,3 +19,13 @@ createRoot(container).render(
     <App />
   </StrictMode>,
 )
+
+// Offline resilience: register the service worker where the platform has one.
+// It never touches /api/ responses — habit data always arrives live — it only
+// keeps the app shell available when the network is down. Environments without
+// ServiceWorkerContainer (tests, some webviews) simply skip it.
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    void navigator.serviceWorker.register('/sw.js')
+  })
+}

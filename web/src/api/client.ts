@@ -296,7 +296,7 @@ export const api = {
 /** An empty dashboard, used when nobody is signed in yet. */
 function emptyOverview(today: string): Overview {
   return {
-    today: { date: today, total: 0, done: 0, pending: 0, skipped: 0, due: 0, slipped: 0 },
+    today: { date: today, total: 0, done: 0, pending: 0, skipped: 0, due: 0, guarding: 0, slipped: 0 },
     totals: { checkins: 0, activeProjects: 0, bestStreak: 0, monthCheckins: 0, slips: 0, monthSlips: 0, postReqs: 0, postViolations: 0 },
     activity: [],
     categories: [],

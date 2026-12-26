@@ -52,13 +52,17 @@ function optimisticProjects(state: Project[], action: CheckinAction): Project[] 
 }
 
 /**
- * The Today page: the date as a stamp-sheet header, the week at a glance,
- * then projects grouped by category. One tap checks in a good habit; the seal
- * animation and splatter live in ProjectCard. A bad habit opens the record
- * sheet instead, so logging a lapse is deliberate rather than a stray tap.
+ * The Today page: the date as a stamp-sheet header, the week at a glance, then
+ * two equal tabs — 养成 (build) grouped by category, and 守戒 (abstain) as its
+ * own panel. The natures are peers, not stacked sections: the tab row picks
+ * which one is on screen, and each tab's badge counts what still needs
+ * attention today. One tap checks in a good habit; the seal animation and
+ * splatter live in ProjectCard. A bad habit opens the record sheet instead,
+ * so logging a lapse is deliberate rather than a stray tap.
  */
 export function TodayView() {
   const { projects, categories, overview, today, refresh, toast } = useApp()
+  const [tab, setTab] = useState<'build' | 'guard'>('build')
   const [filter, setFilter] = useState<string>('all')
   const [sheet, setSheet] = useState<{ project: Project; date: string } | null>(null)
   const [gateProject, setGateProject] = useState<Project | null>(null)
@@ -78,10 +82,26 @@ export function TodayView() {
     [optimistic, activeFilter],
   )
 
-  // Pinned projects float above every category and leave their old group, so a
-  // pinned card never appears twice on the same page.
-  const pinned = useMemo(() => visible.filter((p) => p.pinned), [visible])
-  const unpinned = useMemo(() => visible.filter((p) => !p.pinned), [visible])
+  // The two natures: good habits build, bad habits abstain. A pinned bad
+  // habit keeps its pin but renders inside the 守戒 panel, never twice.
+  const good = useMemo(() => visible.filter((p) => !isBad(p)), [visible])
+  const bad = useMemo(() => visible.filter((p) => isBad(p)), [visible])
+  const pinned = useMemo(() => good.filter((p) => p.pinned), [good])
+  const unpinned = useMemo(() => good.filter((p) => !p.pinned), [good])
+
+  // Obligations mirror the server's reading of "due today": a rest day
+  // carries no obligation. The ring counts whichever tab is active.
+  const goodObligations = good.filter((p) => p.status !== undefined && p.status.status !== 'rest')
+  const goodDone = good.filter((p) => p.status !== undefined && p.status.status === 'done').length
+  // Tab badges count what needs attention today: unfinished obligations in
+  // the build tab, lapses in the guard tab.
+  const buildTodo = Math.max(0, goodObligations.length - goodDone)
+  const guardSlipped = bad.filter((p) => p.status?.status === 'missed').length
+  // The hero ring follows the active tab: build progress or abstention kept.
+  const guardObligations = bad.filter((p) => p.status !== undefined && p.status.status !== 'rest')
+  const guardHeld = bad.filter((p) => p.status?.status === 'done').length
+  const ringValue = tab === 'build' ? goodDone : guardHeld
+  const ringTotal = tab === 'build' ? goodObligations.length : guardObligations.length
 
   const groups = useMemo(() => {
     const used = categories.filter((c) => unpinned.some((p) => p.categoryId === c.id))
@@ -165,11 +185,11 @@ export function TodayView() {
             )
           })}
         </div>
-        <span className="today-ring">
-          <ProgressRing value={overview.today.done} max={Math.max(1, overview.today.total)} size={68} stroke={6}>
+        <span className="today-ring" aria-label={tab === 'build' ? '养成进度' : '守戒进度'}>
+          <ProgressRing value={ringValue} max={Math.max(1, ringTotal)} size={68} stroke={6}>
             <span className="ring-fraction">
-              {overview.today.done}
-              <span className="ring-total">/{overview.today.total}</span>
+              {ringValue}
+              <span className="ring-total">/{ringTotal}</span>
             </span>
           </ProgressRing>
         </span>
@@ -179,28 +199,8 @@ export function TodayView() {
         <SealMark size={14} className="greeting-seal" />
         <span>
           {greeting()}，把每一天盖成印章。
-          {overview.today.slipped > 0 ? ` 今天有 ${overview.today.slipped} 个坏习惯破戒了，明天继续守住。` : ''}
         </span>
       </p>
-
-      {categories.length > 0 ? (
-        <div className="chip-row" role="group" aria-label="按分类筛选">
-          <Chip active={activeFilter === 'all'} onClick={() => setFilter('all')}>
-            全部
-          </Chip>
-          {categories.map((c) => (
-            <Chip key={c.id} active={activeFilter === c.id} onClick={() => setFilter(c.id)}>
-              <span aria-hidden="true">{c.icon}</span> {c.name}
-            </Chip>
-          ))}
-        </div>
-      ) : null}
-
-      <div className="today-actions">
-        <Button variant="soft" onClick={() => navigate('#edit/new')}>
-          <PlusIcon size={15} /> 新建项目
-        </Button>
-      </div>
 
       {visible.length === 0 ? (
         <EmptyState
@@ -215,28 +215,102 @@ export function TodayView() {
         />
       ) : (
         <>
-          {pinned.length > 0 ? (
-            <section className="group group-pinned" aria-label="置顶">
-              <h2 className="group-head">
-                <PinIcon size={14} /> 置顶
-                <span className="group-count">
-                  {pinned.filter((p) => p.status?.status === 'done').length}/{pinned.length}
-                </span>
-              </h2>
-              <div className="group-cards">{renderCards(pinned)}</div>
-            </section>
+          {/* The two natures are equal peers: an iOS-style segmented control
+              (tabs, not stacked sections). The badge counts what still needs
+              attention inside each segment. */}
+          <div className="today-tabs" role="tablist" aria-label="养成与守戒">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === 'build'}
+              className="today-tab"
+              onClick={() => setTab('build')}
+            >
+              <span aria-hidden="true">🌱</span> 养成
+              {buildTodo > 0 ? <span className="tab-badge">{buildTodo}</span> : null}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === 'guard'}
+              className="today-tab"
+              onClick={() => setTab('guard')}
+            >
+              <span aria-hidden="true">🛡️</span> 守戒
+              {guardSlipped > 0 ? <span className="tab-badge" data-tone="warn">{guardSlipped}</span> : null}
+            </button>
+          </div>
+
+          {categories.length > 0 ? (
+            <div className="chip-row" role="group" aria-label="按分类筛选">
+              <Chip active={activeFilter === 'all'} onClick={() => setFilter('all')}>
+                全部
+              </Chip>
+              {categories.map((c) => (
+                <Chip key={c.id} active={activeFilter === c.id} onClick={() => setFilter(c.id)}>
+                  <span aria-hidden="true">{c.icon}</span> {c.name}
+                </Chip>
+              ))}
+            </div>
           ) : null}
-          {groups.map((group) => (
-            <section key={group.key || 'uncategorized'} className="group" aria-label={group.name}>
-              <h2 className="group-head">
-                <span aria-hidden="true">{group.icon}</span> {group.name}
-                <span className="group-count">
-                  {group.projects.filter((p) => p.status?.status === 'done').length}/{group.projects.length}
-                </span>
-              </h2>
-              <div className="group-cards">{renderCards(group.projects)}</div>
-            </section>
-          ))}
+
+          <div className="today-actions">
+            <Button variant="soft" onClick={() => navigate('#edit/new')}>
+              <PlusIcon size={15} /> 新建项目
+            </Button>
+          </div>
+
+          {tab === 'build' ? (
+            <div className="today-panel" role="tabpanel" aria-label="养成">
+              {good.length > 0 ? (
+                <section className="today-block" aria-label="养成">
+                  {pinned.length > 0 ? (
+                    <section className="group group-pinned" aria-label="置顶">
+                      <h2 className="group-head">
+                        <PinIcon size={14} /> 置顶
+                        <span className="group-count">
+                          {pinned.filter((p) => p.status?.status === 'done').length}/{pinned.length}
+                        </span>
+                      </h2>
+                      <div className="group-cards">{renderCards(pinned)}</div>
+                    </section>
+                  ) : null}
+                  {groups.map((group) => (
+                    <section key={group.key || 'uncategorized'} className="group" aria-label={group.name}>
+                      <h2 className="group-head">
+                        <span aria-hidden="true">{group.icon}</span> {group.name}
+                        <span className="group-count">
+                          {group.projects.filter((p) => p.status?.status === 'done').length}/{group.projects.length}
+                        </span>
+                      </h2>
+                      <div className="group-cards">{renderCards(group.projects)}</div>
+                    </section>
+                  ))}
+                </section>
+              ) : (
+                <EmptyState
+                  icon={<CalendarIcon size={30} />}
+                  title="还没有养成的习惯"
+                  message="在「新建」里选择 养成，开始盖下第一个印章。"
+                />
+              )}
+            </div>
+          ) : (
+            <div className="today-panel" role="tabpanel" aria-label="守戒">
+              {bad.length > 0 ? (
+                <section className="today-block" aria-label="守戒">
+                  {guardSlipped > 0 ? <p className="guard-note">今天已破戒 {guardSlipped} 次，补一张守戒记录即可继续。</p> : null}
+                  <div className="group-cards">{renderCards(bad)}</div>
+                </section>
+              ) : (
+                <EmptyState
+                  icon={<CalendarIcon size={30} />}
+                  title="还没有要守的戒"
+                  message="在「新建」里选择 守戒，开始记录你的自律。"
+                />
+              )}
+            </div>
+          )}
         </>
       )}
 

@@ -8,8 +8,12 @@
 1. Run the full verify gate (format, vet, `go test -race`, type-check, lint,
    Vitest). A push that breaks a check publishes nothing.
 2. Compute the next semver version: a patch bump per push, `[minor]` or
-   `[major]` in the head commit message bumps those components, and the first
-   release is `v0.1.0`. Pushing a `v*` tag publishes exactly that version;
+   `[major]` in the head commit message bumps those components. Automatic
+   releases never go below `SPLASH_BASELINE_VERSION` (the `version` job's
+   Resolve semver step in the workflow, currently `1.0.0`): raise that one
+   number to move the version line up, and the next release lands on it.
+   It is a floor, not a reset — it cannot move an already published version
+   backwards. Pushing a `v*` tag publishes exactly that version;
    `workflow_dispatch` accepts an explicit version.
 3. Publish one immutable GitHub Release `vX.Y.Z` with all archives and
    `SHA256SUMS`. There is deliberately no moving `latest` Release: GitHub
@@ -21,7 +25,7 @@ version.
 ## Native archives
 
 Each archive contains one self-contained executable (embedded UI, pure-Go
-SQLite) plus `README.md`, `LICENSE` and `AGENTS.md`:
+SQLite) plus `README.md`, `README.zh-CN.md`, `LICENSE` and `AGENTS.md`:
 
 | OS      | Architectures                            |
 | ------- | ---------------------------------------- |

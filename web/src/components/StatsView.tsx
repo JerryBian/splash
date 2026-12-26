@@ -9,6 +9,21 @@ import { EmptyState, NatureBadge, RecordBadges, StatTile } from './ui'
 import type { HeatCell } from '../api/types'
 
 /**
+ * Weekly-review delta helpers. `higherIsGood` flips the tone: more check-ins
+ * is a win, more lapses is a warning — the arrow direction alone must not
+ * decide the colour.
+ */
+function recapTone(more: number, higherIsGood: boolean): 'good' | 'bad' | 'flat' {
+  if (more === 0) return 'flat'
+  return (more > 0) === higherIsGood ? 'good' : 'bad'
+}
+
+function recapDelta(more: number): string {
+  if (more === 0) return '持平'
+  return more > 0 ? `+${more}` : `${more}`
+}
+
+/**
  * The dashboard: a hero panel with the day's ring and a 7-day sparkline,
  * six stat tiles (two carrying their own sparklines), then paired chart
  * panels — activity heatmap beside the weekly trend, category donut beside
@@ -43,6 +58,14 @@ export function StatsView() {
         .map((day) => day.count),
     [overview.activity, today],
   )
+  // Month-to-date lapse series for the 破戒次数 tile, mirroring monthSpark.
+  const monthSlipsSpark = useMemo(
+    () =>
+      overview.activity
+        .filter((day) => day.date.slice(0, 7) === today.slice(0, 7))
+        .map((day) => day.slips),
+    [overview.activity, today],
+  )
   const slices = useMemo(
     () =>
       overview.categories.map((c) => ({
@@ -68,8 +91,39 @@ export function StatsView() {
       })),
     [overview.trend],
   )
+  // The lapse counterpart of the weekly trend: one bar per week of bad-habit
+  // slips. Slipped weeks wear the missed shape (grey — a lapse is a record,
+  // not an app failure, so red stays out of the chart); clean weeks sit flat.
+  const slipBars = useMemo(
+    () =>
+      overview.trend.map((week) => ({
+        key: week.weekStart,
+        start: week.weekStart,
+        end: addDays(week.weekStart, 6),
+        value: week.slips,
+        target: 0,
+        status: week.slips > 0 ? ('missed' as const) : ('done' as const),
+      })),
+    [overview.trend],
+  )
+  // The weekly review compares the two newest trend bars: the last bar is
+  // this week (partial, up to today), the one before it is last week. Both
+  // zero means there is no story worth telling, so the card stays hidden.
+  const weekRecap = useMemo(() => {
+    const bars = overview.trend
+    if (bars.length < 2) return null
+    const cur = bars[bars.length - 1]
+    const prev = bars[bars.length - 2]
+    if (cur === undefined || prev === undefined) return null
+    if (cur.count === 0 && prev.count === 0 && cur.slips === 0 && prev.slips === 0) return null
+    return { cur, prev }
+  }, [overview.trend])
   const maxCount = Math.max(1, ...overview.activity.map((d) => d.count))
-  const pct = Math.round((overview.today.done / Math.max(1, overview.today.total)) * 100)
+  // The ring is the build block's completion: good habits only. Guarding and
+  // slipped roll up the abstention block and ride along as text, never as
+  // dilution of the ring.
+  const goodObligations = overview.today.done + overview.today.pending + overview.today.skipped + overview.today.due
+  const pct = Math.round((overview.today.done / Math.max(1, goodObligations)) * 100)
   const heatStats = useMemo(() => {
     const days = overview.activity
     const total = days.reduce((sum, day) => sum + day.count, 0)
@@ -102,17 +156,18 @@ export function StatsView() {
         <span className="hero-mark" aria-hidden="true">
           <SealMark size={190} />
         </span>
-        <ProgressRing value={overview.today.done} max={Math.max(1, overview.today.total)} size={116} stroke={9}>
+        <ProgressRing value={overview.today.done} max={Math.max(1, goodObligations)} size={116} stroke={9}>
           <span className="ring-big">{pct}%</span>
         </ProgressRing>
         <div className="stats-hero-text">
           <strong>
-            今日完成 {overview.today.done}/{overview.today.total}
+            今日完成 {overview.today.done}/{goodObligations}
           </strong>
           <span>
             {overview.today.pending > 0 ? `${overview.today.pending} 个待打卡` : '全部完成，漂亮'}
             {overview.today.skipped > 0 ? ` · ${overview.today.skipped} 个跳过` : ''}
             {overview.today.due > 0 ? ` · ${overview.today.due} 个到点` : ''}
+            {overview.today.guarding > 0 ? ` · ${overview.today.guarding} 个守戒中` : ''}
             {overview.today.slipped > 0 ? ` · ${overview.today.slipped} 个破戒` : ''}
           </span>
           <span className="stats-hero-date">{formatDayCN(today)}</span>
@@ -133,6 +188,7 @@ export function StatsView() {
           value={overview.totals.slips}
           icon={<AlertIcon size={14} />}
           sub={`坏习惯 · 本月 ${overview.totals.monthSlips} 次`}
+          spark={monthSlipsSpark}
         />
         <StatTile
           label="连带未兑现"
@@ -145,6 +201,41 @@ export function StatsView() {
           }
         />
       </section>
+
+      {weekRecap !== null ? (
+        // The weekly review narrates the trend instead of leaving the user to
+        // read the bars: check-ins up is good, lapses up is a warning.
+        <section className="panel week-recap" aria-label="每周回顾">
+          <h2 className="section-head">
+            <TargetIcon size={15} /> 每周回顾
+            <span className="section-hint">本周至今 · 对比上周</span>
+          </h2>
+          <div className="recap-grid">
+            <div className="recap-row">
+              <span className="recap-label">打卡</span>
+              <span className="recap-val">
+                {weekRecap.cur.count}
+                <small>次 · 本周至今</small>
+              </span>
+              <span className="recap-prev">上周 {weekRecap.prev.count} 次</span>
+              <span className="recap-delta" data-tone={recapTone(weekRecap.cur.count - weekRecap.prev.count, true)}>
+                {recapDelta(weekRecap.cur.count - weekRecap.prev.count)}
+              </span>
+            </div>
+            <div className="recap-row">
+              <span className="recap-label">破戒</span>
+              <span className="recap-val">
+                {weekRecap.cur.slips}
+                <small>次 · 本周至今</small>
+              </span>
+              <span className="recap-prev">上周 {weekRecap.prev.slips} 次</span>
+              <span className="recap-delta" data-tone={recapTone(weekRecap.cur.slips - weekRecap.prev.slips, false)}>
+                {recapDelta(weekRecap.cur.slips - weekRecap.prev.slips)}
+              </span>
+            </div>
+          </div>
+        </section>
+      ) : null}
 
       <div className="stats-cols">
         <section className="panel chart-panel" aria-label="活动热力图">
@@ -187,6 +278,29 @@ export function StatsView() {
           />
         </section>
       </div>
+
+      {/* The lapse story rides below the build story: the 守戒 block gets its
+          own trend instead of hiding inside the good-habit charts. Grey bars
+          keep the failure colour (red) reserved for live failure states. */}
+      {overview.totals.slips > 0 ? (
+        <section className="detail-section panel chart-panel lapses-panel" aria-label="破戒趋势">
+          <h2 className="section-head">
+            <AlertIcon size={15} /> 破戒趋势
+            <span className="section-hint">最近 8 周 · 坏习惯破戒次数</span>
+          </h2>
+          <TrendBars
+            bars={slipBars}
+            color="brand"
+            unit="次"
+            nature="bad"
+            labelFor={(bar) => {
+              const d = parseDay(bar.start)
+              return d === null ? '' : `${d.getMonth() + 1}/${d.getDate()}`
+            }}
+          />
+          <p className="sheet-note">误记的破戒可在对应项目详情页撤销；补卡不会抹掉已发生的破戒。</p>
+        </section>
+      ) : null}
 
       <div className="stats-cols">
         {slices.length > 0 ? (
@@ -238,7 +352,9 @@ export function StatsView() {
                       <NatureBadge nature={leader.nature} />
                     </span>
                     <span className="leader-streak" title={leader.nature === 'bad' ? `坚持 ${leader.streak} 个周期` : `连续 ${leader.streak} 个周期`}>
-                      🔥 {leader.streak}
+                      {/* The guard badge mirrors ProjectCard: a clean run of an
+                          abstention habit is guarded, not set on fire. */}
+                      {leader.nature === 'bad' ? '🛡' : '🔥'} {leader.streak}
                       <span className="leader-best">最佳 {leader.bestStreak}</span>
                     </span>
                   </button>

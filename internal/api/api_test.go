@@ -734,6 +734,37 @@ func TestOverviewCounters(t *testing.T) {
 	_ = b
 }
 
+// TestBackfillOfferOnList covers the Today card's 「昨天漏了？可补签」 chip:
+// the list response must carry the offer (and clear it once the day is
+// recorded), so the frontend never has to guess.
+func TestBackfillOfferOnList(t *testing.T) {
+	api := newTestAPI(t, 0)
+	cookie := api.login(t)
+	api.createProject(t, cookie, validProjectRequest("Water"))
+
+	_, raw := api.adminDo(t, http.MethodGet, "/api/v1/projects?date=2026-11-21", nil, cookie)
+	var page listProjectsResponse
+	decode(t, raw, &page)
+	if len(page.Projects) != 1 || page.Projects[0].Status == nil {
+		t.Fatalf("list = %+v, want one project with status", page.Projects)
+	}
+	if page.Projects[0].Status.BackfillDate != "2026-11-20" {
+		t.Errorf("backfillDate = %q, want 2026-11-20 (yesterday unfulfilled)", page.Projects[0].Status.BackfillDate)
+	}
+
+	// Backfilling yesterday repairs the day and clears the offer.
+	resp, raw := api.adminDo(t, http.MethodPost, "/api/v1/projects/"+page.Projects[0].ID+"/checkins",
+		checkinRequest{Value: 1, Date: "2026-11-20"}, cookie)
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("backfill: %d %s", resp.StatusCode, raw)
+	}
+	_, raw = api.adminDo(t, http.MethodGet, "/api/v1/projects?date=2026-11-21", nil, cookie)
+	decode(t, raw, &page)
+	if page.Projects[0].Status.BackfillDate != "" {
+		t.Errorf("backfillDate = %q after backfill, want empty", page.Projects[0].Status.BackfillDate)
+	}
+}
+
 func TestBadHabitFlow(t *testing.T) {
 	api := newTestAPI(t, 0)
 	cookie := api.login(t)
@@ -765,6 +796,19 @@ func TestBadHabitFlow(t *testing.T) {
 	}
 	if stats.Totals.Missed != 1 || stats.Totals.Done != 3 {
 		t.Errorf("bad totals = %+v, want 3 done / 1 missed", stats.Totals)
+	}
+
+	// The projects list carries the lapse fields too: Today's lapse chip reads
+	// them straight off the list response.
+	_, raw = api.adminDo(t, http.MethodGet, "/api/v1/projects?date=2026-11-21", nil, cookie)
+	var page listProjectsResponse
+	decode(t, raw, &page)
+	if len(page.Projects) != 1 {
+		t.Fatalf("listed %d projects, want 1", len(page.Projects))
+	}
+	ls := page.Projects[0]
+	if ls.Status == nil || ls.Status.LastLapseDate != "2026-11-21" || ls.Status.DaysSinceLapse != 0 {
+		t.Errorf("list status = %+v, want lastLapseDate 2026-11-21 / daysSinceLapse 0", ls.Status)
 	}
 
 	// The overview tallies the lapse as a slip, not a check-in, and counts it

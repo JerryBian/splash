@@ -130,11 +130,114 @@ describe('TodayView', () => {
       </AppProvider>,
     )
 
+    // Bad habits live in the 守戒 tab; the default 养成 tab does not show them.
+    await userEvent.click(screen.getByRole('tab', { name: /守戒/ }))
     // A lapse is deliberate: the stamp opens the sheet, no POST fires yet.
     await userEvent.click(screen.getByLabelText('记录 熬夜 破戒'))
     expect(await screen.findByRole('dialog', { name: '熬夜' })).toBeInTheDocument()
     expect(screen.getByText('记录破戒')).toBeInTheDocument()
     expect(callTo(fetchMock, '/checkins', 'POST')).toBeUndefined()
+  })
+
+  it('presents 养成 and 守戒 as equal tabs', async () => {
+    const bad = makeProject({
+      id: 'p-bad',
+      name: '熬夜',
+      icon: '🦉',
+      nature: 'bad',
+      status: makeStatus({ status: 'done', streak: 5 }),
+    })
+    stubFetch(refreshRoutes([makeProject(), bad]))
+    render(
+      <AppProvider initial={makeBootstrap({ projects: [makeProject(), bad] })}>
+        <TodayView />
+      </AppProvider>,
+    )
+
+    const buildTab = screen.getByRole('tab', { name: /养成/ })
+    const guardTab = screen.getByRole('tab', { name: /守戒/ })
+    // 养成 is the default panel; the guard habit waits behind its tab.
+    expect(buildTab).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByText('冥想')).toBeInTheDocument()
+    expect(screen.queryByText('熬夜')).toBeNull()
+
+    await userEvent.click(guardTab)
+    expect(guardTab).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByText('熬夜')).toBeInTheDocument()
+    // The abstention streak wears the shield, the build streak the flame.
+    expect(screen.getByText('🛡5')).toBeInTheDocument()
+  })
+
+  it('the hero ring follows the active tab', async () => {
+    const bad = makeProject({
+      id: 'p-bad',
+      name: '熬夜',
+      icon: '🦉',
+      nature: 'bad',
+      status: makeStatus({ status: 'done', streak: 5 }),
+    })
+    stubFetch(refreshRoutes([makeProject(), makeProject({ id: 'p-2', name: '跑步', icon: '🏃' }), bad]))
+    render(
+      <AppProvider initial={makeBootstrap({ projects: [makeProject(), makeProject({ id: 'p-2', name: '跑步', icon: '🏃' }), bad] })}>
+        <TodayView />
+      </AppProvider>,
+    )
+
+    // Build tab: the ring counts the good habits' progress (0 of 2 done).
+    expect(screen.getByText('/2')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('tab', { name: /守戒/ }))
+    // Guard tab: the ring counts abstention kept (1 of 1 held).
+    expect(screen.queryByText('/2')).toBeNull()
+    expect(screen.getByText('/1')).toBeInTheDocument()
+  })
+
+  it('badges the 守戒 tab when a habit lapsed today', () => {
+    const lapsed = makeProject({
+      id: 'p-lapse',
+      name: '熬夜',
+      icon: '🦉',
+      nature: 'bad',
+      status: makeStatus({ status: 'missed', lastLapseDate: TEST_TODAY, daysSinceLapse: 0 }),
+    })
+    stubFetch(refreshRoutes([lapsed]))
+    render(
+      <AppProvider initial={makeBootstrap({ projects: [lapsed] })}>
+        <TodayView />
+      </AppProvider>,
+    )
+
+    const guardTab = screen.getByRole('tab', { name: /守戒/ })
+    expect(within(guardTab).getByText('1')).toBeInTheDocument()
+  })
+
+  it('shows the lapse recency chip on a bad-habit card', async () => {
+    const lapsed = makeProject({
+      id: 'p-lapse',
+      name: '熬夜',
+      icon: '🦉',
+      nature: 'bad',
+      // A lapse today: today is the newest lapse day, so recency is 0.
+      status: makeStatus({ status: 'missed', lastLapseDate: TEST_TODAY, daysSinceLapse: 0 }),
+    })
+    const recovered = makeProject({
+      id: 'p-recovered',
+      name: '抽烟',
+      icon: '🚬',
+      nature: 'bad',
+      status: makeStatus({ status: 'done', lastLapseDate: '2026-11-20', daysSinceLapse: 1 }),
+    })
+    stubFetch(refreshRoutes([lapsed, recovered]))
+    render(
+      <AppProvider initial={makeBootstrap({ projects: [lapsed, recovered] })}>
+        <TodayView />
+      </AppProvider>,
+    )
+
+    // Both bad habits live in the 守戒 tab.
+    await userEvent.click(screen.getByRole('tab', { name: /守戒/ }))
+    expect(screen.getByText('今日破戒')).toBeInTheDocument()
+    expect(screen.getByText('上次破戒 1 天前')).toBeInTheDocument()
+    expect(screen.queryByText(/undefined/)).toBeNull()
   })
 
   it('floats pinned projects into their own group, exactly once', () => {
@@ -174,10 +277,43 @@ describe('TodayView', () => {
     expect(screen.getByText('未兑现 1 个后置')).toBeInTheDocument()
   })
 
+  // The streak chip only fires when the streak is long enough to be worth
+  // mentioning, and only on today's schedule — a weekly habit's streak
+  // protects weeks, not days.
+  it('flags streaks worth keeping', () => {
+    const long = makeProject({ id: 'p-long', name: '写作', icon: '✍️', status: makeStatus({ status: 'pending', streak: 5 }) })
+    const short = makeProject({ id: 'p-short', name: '跑步', icon: '🏃', status: makeStatus({ status: 'pending', streak: 2 }) })
+    const weekly = makeProject({ id: 'p-weekly', name: '夜跑', icon: '🏃', schedule: 'weekly', status: makeStatus({ status: 'pending', streak: 9 }) })
+    stubFetch(refreshRoutes([long, short, weekly]))
+    render(
+      <AppProvider initial={makeBootstrap({ session: { role: 'admin', username: 'admin' }, projects: [long, short, weekly] })}>
+        <TodayView />
+      </AppProvider>,
+    )
+    expect(screen.getByText(/保住连续 5 天/)).toBeInTheDocument()
+    expect(screen.queryByText(/保住连续 2 天/)).toBeNull()
+    expect(screen.queryByText(/保住连续 9 天/)).toBeNull()
+  })
+
+  // The backfill offer comes straight from the API's backfillDate field:
+  // the frontend renders it, never recomputes the candidate day.
+  it('offers the backfill the API named', () => {
+    const miss = makeProject({ id: 'p-miss', name: '背单词', icon: '📚', status: makeStatus({ status: 'pending', backfillDate: '2026-11-20' }) })
+    const fine = makeProject({ id: 'p-fine', name: '喝水', icon: '💧' })
+    stubFetch(refreshRoutes([miss, fine]))
+    render(
+      <AppProvider initial={makeBootstrap({ session: { role: 'admin', username: 'admin' }, projects: [miss, fine] })}>
+        <TodayView />
+      </AppProvider>,
+    )
+    expect(screen.getByText('昨天漏了？可补签')).toBeInTheDocument()
+    expect(screen.queryAllByText('昨天漏了？可补签')).toHaveLength(1)
+  })
+
   it('invites the admin to create the first project when empty', () => {
     stubFetch(refreshRoutes([]))
     render(
-      <AppProvider initial={makeBootstrap({ session: { role: 'admin', username: 'admin' }, projects: [], overview: makeOverview({ today: { date: TEST_TODAY, total: 0, done: 0, pending: 0, skipped: 0, due: 0, slipped: 0 }, totals: { checkins: 0, activeProjects: 0, bestStreak: 0, monthCheckins: 0, slips: 0, monthSlips: 0, postReqs: 0, postViolations: 0 } }) })}>
+      <AppProvider initial={makeBootstrap({ session: { role: 'admin', username: 'admin' }, projects: [], overview: makeOverview({ today: { date: TEST_TODAY, total: 0, done: 0, pending: 0, skipped: 0, due: 0, guarding: 0, slipped: 0 }, totals: { checkins: 0, activeProjects: 0, bestStreak: 0, monthCheckins: 0, slips: 0, monthSlips: 0, postReqs: 0, postViolations: 0 } }) })}>
         <TodayView />
       </AppProvider>,
     )

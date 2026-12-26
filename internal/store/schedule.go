@@ -221,6 +221,23 @@ type Summary struct {
 	// BrokenPosts lists postrequisites that were still unresolved after the
 	// current period's completion day closed.
 	BrokenPosts []string `json:"brokenPosts"`
+	// LastLapseDate is, for a bad habit, the newest day a lapse was recorded
+	// within the project's life — "" when it has never lapsed. DaysSinceLapse
+	// counts the days from that lapse to today (0 = today or never). These two
+	// feed the abstention narrative on the Today card ("上次破戒 N 天前");
+	// good habits leave both at their zero values. Bad habits never use
+	// interval_hours (validation rejects it), so the period path covers them
+	// entirely.
+	LastLapseDate  string `json:"lastLapseDate"`
+	DaysSinceLapse int    `json:"daysSinceLapse"`
+	// BackfillDate names a past day the user could still record for: for a
+	// good day-granular habit, yesterday when it carried an obligation that
+	// neither completed nor was excused. Recording it now still repairs the
+	// day (and the streak), so the Today card offers 「昨天漏了？可补签」 from
+	// it. "" means there is nothing worth backfilling. Bad habits and
+	// multi-day periods leave it empty: their "miss yesterday" story is
+	// already told by the lapse timeline and the period bars.
+	BackfillDate string `json:"backfillDate"`
 }
 
 // Totals is the lifetime roll-up shown on the detail page. For a bad project
@@ -427,6 +444,33 @@ func buildPeriodStats(in StatsInput) ProjectStats {
 	out.Totals.CompletionRate = rate(out.Totals.Done, out.Totals.Done+out.Totals.Missed)
 	out.Totals.CommitmentRate = rate(out.Totals.PostReqs-out.Totals.PostViolations, out.Totals.PostReqs)
 
+	// Lapse recency for the abstention narrative: the newest day a lapse was
+	// recorded. The scan is bounded by StartDate, which validation keeps no
+	// earlier than 2000-01-01, so it is as cheap as the period walk above.
+	var lastLapse string
+	if p.Nature == NatureBad {
+		for d := in.Today; d >= p.StartDate; d = AddDays(d, -1) {
+			if in.Aggregates[d].Value > 0 {
+				lastLapse = d
+				break
+			}
+		}
+	}
+
+	// A backfill candidate: yesterday carried an obligation that neither
+	// completed nor was excused. Pure input, so the rule is table-testable.
+	var backfill string
+	if p.Nature != NatureBad && (p.Schedule == ScheduleDaily || p.Schedule == ScheduleWeekdays) {
+		yesterday := AddDays(in.Today, -1)
+		if yesterday >= p.StartDate && ScheduledOn(p, yesterday) {
+			if v, _ := periodValue(in, PeriodFor(p, yesterday)); v < p.Target {
+				if _, skipped := in.Skips[yesterday]; !skipped {
+					backfill = yesterday
+				}
+			}
+		}
+	}
+
 	// Summary for the current period.
 	value, count := periodValue(in, current)
 	todayAgg := in.Aggregates[in.Today]
@@ -463,15 +507,18 @@ func buildPeriodStats(in StatsInput) ProjectStats {
 		}
 	}
 	out.Summary = Summary{
-		Status:      status,
-		PeriodStart: current.Start,
-		PeriodEnd:   current.End,
-		Value:       value,
-		Target:      p.Target,
-		TodayValue:  todayAgg.Value,
-		Count:       count,
-		Streak:      run,
-		BestStreak:  best,
+		Status:         status,
+		PeriodStart:    current.Start,
+		PeriodEnd:      current.End,
+		Value:          value,
+		Target:         p.Target,
+		TodayValue:     todayAgg.Value,
+		Count:          count,
+		Streak:         run,
+		BestStreak:     best,
+		LastLapseDate:  lastLapse,
+		DaysSinceLapse: DaysBetween(lastLapse, in.Today),
+		BackfillDate:   backfill,
 	}
 	if p.Nature != NatureBad && len(in.Posts) > 0 {
 		if day := periodCompletionDay(p, current, in.Today, in.Aggregates); day != "" {

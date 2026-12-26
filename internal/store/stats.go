@@ -21,17 +21,22 @@ type Stats struct{ db *DB }
 
 var _ StatsStore = (*Stats)(nil)
 
-// TodayCounters is the headline of the Today page. Done counts both good
-// habits completed and bad habits kept clean; Slipped counts bad habits that
-// recorded a lapse today, so the two kinds of success and failure stay legible.
+// TodayCounters is the headline of the Today page. The two blocks of the page
+// get their own counters: Done/Pending/Skipped/Due roll up the build block
+// (good habits), Guarding/Slipped roll up the abstention block (bad habits),
+// so neither kind of success or failure dilutes the other.
 type TodayCounters struct {
-	Date    string `json:"date"`
-	Total   int    `json:"total"` // projects with an obligation today (rest days excluded)
-	Done    int    `json:"done"`
-	Pending int    `json:"pending"` // pending + partial + waiting
-	Skipped int    `json:"skipped"`
-	Due     int    `json:"due"`     // interval_hours countdowns that elapsed
-	Slipped int    `json:"slipped"` // bad habits with a lapse today
+	Date  string `json:"date"`
+	Total int    `json:"total"` // projects with an obligation today (rest days excluded)
+	// Done, Pending, Skipped and Due are good-habit counters only: the build
+	// block of the Today page. Bad habits kept clean today land in Guarding
+	// instead, so a lapse or an abstention never dilutes the completion ring.
+	Done     int `json:"done"`
+	Pending  int `json:"pending"` // pending + partial + waiting
+	Skipped  int `json:"skipped"`
+	Due      int `json:"due"`      // interval_hours countdowns that elapsed
+	Guarding int `json:"guarding"` // bad habits kept clean today (done or excused)
+	Slipped  int `json:"slipped"`  // bad habits with a lapse today
 }
 
 // OverviewTotals are the lifetime stat tiles. Checkins/MonthCheckins count
@@ -211,10 +216,19 @@ func (s *Stats) Overview(ctx context.Context, projects []Project, today string) 
 		switch stats.Summary.Status {
 		case StatusDone:
 			out.Today.Total++
-			out.Today.Done++
+			if p.Nature == NatureBad {
+				out.Today.Guarding++
+			} else {
+				out.Today.Done++
+			}
 		case StatusSkipped:
 			out.Today.Total++
-			out.Today.Skipped++
+			if p.Nature == NatureBad {
+				// An excused day counts as kept clean, not as a skip.
+				out.Today.Guarding++
+			} else {
+				out.Today.Skipped++
+			}
 		case StatusRest:
 			// no obligation today
 		case StatusDue:

@@ -506,6 +506,125 @@ func TestBadHabitCompletionRateIsCleanRate(t *testing.T) {
 	}
 }
 
+// TestBadHabitLapseRecency covers the abstention narrative fields: the newest
+// lapse day and the days since it. A lapse before the project's start is not
+// part of its life and stays invisible.
+func TestBadHabitLapseRecency(t *testing.T) {
+	tests := []struct {
+		name      string
+		start     string
+		lapses    map[string]DayAggregate
+		wantLast  string
+		wantSince int
+	}{
+		{
+			name: "never lapsed", start: "2026-11-18",
+			wantLast: "", wantSince: 0,
+		},
+		{
+			name: "lapse yesterday", start: "2026-11-15",
+			lapses:   agg(map[string]float64{"2026-11-20": 1}),
+			wantLast: "2026-11-20", wantSince: 1,
+		},
+		{
+			name: "lapse today wins over an older one", start: "2026-11-15",
+			lapses:   agg(map[string]float64{"2026-11-18": 1, "2026-11-21": 1}),
+			wantLast: "2026-11-21", wantSince: 0,
+		},
+		{
+			name: "lapses before the start are invisible", start: "2026-11-19",
+			lapses:   agg(map[string]float64{"2026-11-10": 1}),
+			wantLast: "", wantSince: 0,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := BuildStats(StatsInput{Project: badProject(tt.start), Today: testToday, Now: testNow,
+				Aggregates: tt.lapses})
+			if got.Summary.LastLapseDate != tt.wantLast {
+				t.Errorf("lastLapseDate = %q, want %q", got.Summary.LastLapseDate, tt.wantLast)
+			}
+			if got.Summary.DaysSinceLapse != tt.wantSince {
+				t.Errorf("daysSinceLapse = %d, want %d", got.Summary.DaysSinceLapse, tt.wantSince)
+			}
+		})
+	}
+}
+
+// A good habit never reports lapse recency: the fields stay zero.
+func TestGoodHabitHasNoLapseRecency(t *testing.T) {
+	got := BuildStats(StatsInput{Project: dailyProject("2026-11-18", 1), Today: testToday, Now: testNow,
+		Aggregates: agg(map[string]float64{"2026-11-20": 1})})
+	if got.Summary.LastLapseDate != "" || got.Summary.DaysSinceLapse != 0 {
+		t.Errorf("good summary = %+v, want no lapse recency", got.Summary)
+	}
+}
+
+// TestBackfillDateCandidate covers the Today page's 「昨天漏了？可补签」 hint:
+// only a good day-granular habit offers yesterday, and only when yesterday
+// carried an obligation that neither completed nor was excused.
+func TestBackfillDateCandidate(t *testing.T) {
+	fridayOnly := Project{Schedule: ScheduleWeekdays, Weekdays: []int{5}, Target: 1,
+		Unit: "times", StartDate: "2026-11-15", CreatedAt: testNow.Add(-24 * time.Hour)}
+	// 2026-11-21 is Saturday; yesterday (Friday) is scheduled for this habit.
+	mondayOnly := Project{Schedule: ScheduleWeekdays, Weekdays: []int{1}, Target: 1,
+		Unit: "times", StartDate: "2026-11-15", CreatedAt: testNow.Add(-24 * time.Hour)}
+	tests := []struct {
+		name  string
+		p     Project
+		aggs  map[string]DayAggregate
+		skips map[string]string
+		want  string
+	}{
+		{
+			name: "yesterday unfulfilled offers a backfill",
+			p:    dailyProject("2026-11-15", 1),
+			want: "2026-11-20",
+		},
+		{
+			name: "yesterday fulfilled does not",
+			p:    dailyProject("2026-11-15", 1),
+			aggs: agg(map[string]float64{"2026-11-20": 1}),
+			want: "",
+		},
+		{
+			name:  "yesterday skipped counts as excused",
+			p:     dailyProject("2026-11-15", 1),
+			skips: map[string]string{"2026-11-20": "sick"},
+			want:  "",
+		},
+		{
+			name: "started today has no yesterday",
+			p:    dailyProject(testToday, 1),
+			want: "",
+		},
+		{
+			name: "bad habits never offer a backfill",
+			p:    badProject("2026-11-15"),
+			want: "",
+		},
+		{
+			name: "scheduled yesterday offers it",
+			p:    fridayOnly,
+			want: "2026-11-20",
+		},
+		{
+			name: "unscheduled yesterday does not",
+			p:    mondayOnly,
+			want: "",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := BuildStats(StatsInput{Project: tt.p, Today: testToday, Now: testNow,
+				Aggregates: tt.aggs, Skips: tt.skips})
+			if got.Summary.BackfillDate != tt.want {
+				t.Errorf("backfillDate = %q, want %q", got.Summary.BackfillDate, tt.want)
+			}
+		})
+	}
+}
+
 func TestBadPrerequisiteResolvedWhenClean(t *testing.T) {
 	p := badProject("2026-11-01")
 	// A clean day resolves the gate; a lapse does not.

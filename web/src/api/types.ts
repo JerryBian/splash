@@ -91,6 +91,16 @@ export type ProjectStatus = {
   /** RFC 3339; interval_hours only. */
   dueAt?: string
   lastCheckinAt?: string
+  /** Bad habits only: the newest day a lapse was recorded, "" when never. */
+  lastLapseDate: string
+  /** Days from that lapse to today; 0 when today or never. Bad habits only. */
+  daysSinceLapse: number
+  /**
+   * A past day worth recording for — yesterday of a day-granular good habit
+   * that neither completed nor skipped it. "" means nothing to backfill; the
+   * Today card offers 「昨天漏了？可补签」 from it.
+   */
+  backfillDate: string
   /** Prerequisite project ids not resolved today (gate still closed). */
   unmet: string[]
   /** Postrequisites committed by a completion today, still unresolved. */
@@ -240,7 +250,12 @@ export type ProjectStats = {
 }
 
 export type Overview = {
-  today: { date: string; total: number; done: number; pending: number; skipped: number; due: number; slipped: number }
+  /**
+   * The Today page's two blocks keep separate counters: done/pending/skipped/due
+   * roll up the 养成 (build) block, guarding/slipped roll up the 守戒 (abstain)
+   * block. total still counts every project with an obligation today.
+   */
+  today: { date: string; total: number; done: number; pending: number; skipped: number; due: number; guarding: number; slipped: number }
   totals: {
     checkins: number
     activeProjects: number

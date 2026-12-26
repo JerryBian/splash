@@ -18,6 +18,9 @@ export function makeStatus(overrides: Partial<ProjectStatus> = {}): ProjectStatu
     count: 0,
     streak: 0,
     bestStreak: 0,
+    lastLapseDate: '',
+    daysSinceLapse: 0,
+    backfillDate: '',
     unmet: [],
     pendingPosts: [],
     brokenPosts: [],
@@ -56,7 +59,7 @@ export function makeProject(overrides: Partial<Project> = {}): Project {
 
 export function makeOverview(overrides: Partial<Overview> = {}): Overview {
   return {
-    today: { date: TEST_TODAY, total: 1, done: 0, pending: 1, skipped: 0, due: 0, slipped: 0 },
+    today: { date: TEST_TODAY, total: 1, done: 0, pending: 1, skipped: 0, due: 0, guarding: 0, slipped: 0 },
     totals: { checkins: 0, activeProjects: 1, bestStreak: 0, monthCheckins: 0, slips: 0, monthSlips: 0, postReqs: 0, postViolations: 0 },    activity: Array.from({ length: 7 }, (_, i) => ({
       date: `2026-11-${15 + i}`,
       count: 0,

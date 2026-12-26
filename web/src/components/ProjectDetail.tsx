@@ -1,6 +1,6 @@
 import { Suspense, useMemo, useState, useTransition } from 'react'
 import { api } from '../api/client'
-import type { Checkin, Project } from '../api/types'
+import type { Checkin, Project, ProjectStatus } from '../api/types'
 import { useApp } from '../hooks/useApp'
 import { useLoaded } from '../hooks/useLoaded'
 import { navigate } from '../hooks/useNow'
@@ -218,6 +218,15 @@ function DetailBody({ projectId }: { projectId: string }) {
         </Button>
       </section>
 
+      {bad ? (
+        <LapseTimeline
+          summary={summary}
+          records={stats.recent}
+          lapseCount={stats.totals.checkins}
+          today={today}
+        />
+      ) : null}
+
       <HistoryCalendar
         project={project}
         today={today}
@@ -226,6 +235,8 @@ function DetailBody({ projectId }: { projectId: string }) {
         onBackfill={(day) => setSheetDate(day)}
         onChanged={afterMutation}
       />
+
+      <MoodTrack records={stats.recent} />
 
       <section className="detail-section detail-trend panel chart-panel" aria-label="趋势">
         <h2 className="section-head">
@@ -433,6 +444,100 @@ function DetailBody({ projectId }: { projectId: string }) {
       toast(describeError(caught), 'error')
     }
   }
+}
+
+/**
+ * The lapse timeline for a bad habit: how recent the last slip was, and the
+ * newest lapses with their recorded 诱因 (each check-in's note). The full,
+ * paginated list stays in 记录历史 below; this is the "where am I now" view
+ * the 守戒 block promises. The failure colour appears only when today itself
+ * is the lapse, so a clean run never wears red.
+ */
+function LapseTimeline({
+  summary,
+  records,
+  lapseCount,
+  today,
+}: {
+  summary: ProjectStatus
+  records: Checkin[]
+  lapseCount: number
+  today: string
+}) {
+  const shown = records.slice(0, 8)
+  const lapsedToday = summary.lastLapseDate !== '' && summary.daysSinceLapse === 0
+  const recency =
+    summary.lastLapseDate === ''
+      ? '至今没有破戒记录，继续保持。'
+      : lapsedToday
+        ? '今天破戒了，明天重新守起。'
+        : `上次破戒 ${formatDayCN(summary.lastLapseDate)} · ${summary.daysSinceLapse} 天前`
+  return (
+    <section className="detail-section panel chart-panel detail-lapses" aria-label="破戒记录">
+      <h2 className="section-head">
+        <AlertIcon size={15} /> 破戒记录
+        <span className="section-hint">{lapseCount > 0 ? `共 ${lapseCount} 次` : '还没有破戒'}</span>
+      </h2>
+      <p className="sheet-note lapse-recency" data-today={lapsedToday ? 'true' : undefined}>
+        {recency}
+      </p>
+      {shown.length > 0 ? (
+        <ul className="record-list">
+          {shown.map((r) => (
+            <li key={r.id} className="record" data-today={r.localDate === today ? 'true' : undefined}>
+              <span className="record-value">{formatDayCN(r.localDate)}</span>
+              <span className="record-meta">
+                {r.note !== undefined && r.note !== '' ? r.note : '没有写原因'}
+              </span>
+              <RecordBadges backfilled={r.backfilled} violated={r.violated} />
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {records.length > shown.length ? (
+        <p className="sheet-note">仅显示最近 {shown.length} 条，完整记录见下方「记录历史」。</p>
+      ) : null}
+    </section>
+  )
+}
+
+/**
+ * The mood track: the emotional side of the habit. One cell per day whose
+ * check-ins carried a mood, newest first; a day with several check-ins wears
+ * the mood of its latest one. Moods are optional, so days without one simply
+ * never appear — an absence, not a gap.
+ */
+function MoodTrack({ records }: { records: Checkin[] }) {
+  const days = useMemo(() => {
+    const byDay = new Map<string, string>()
+    // records arrives newest-first, so the first mood seen for a day is the
+    // day's latest mood.
+    for (const r of records) {
+      if (r.mood !== undefined && r.mood !== '' && !byDay.has(r.localDate)) {
+        byDay.set(r.localDate, r.mood)
+      }
+    }
+    return [...byDay.entries()].slice(0, 14)
+  }, [records])
+  if (days.length === 0) return null
+  return (
+    <section className="detail-section panel chart-panel mood-track" aria-label="心情轨迹">
+      <h2 className="section-head">
+        <FlameIcon size={15} /> 心情轨迹
+        <span className="section-hint">打卡时的心情 · 最近 {days.length} 个有心情记录的日子</span>
+      </h2>
+      <ul className="mood-strip">
+        {days.map(([date, mood]) => (
+          <li key={date} className="mood-cell">
+            <span className="mood-cell-face" aria-hidden="true">
+              {mood}
+            </span>
+            <span className="mood-cell-date">{formatDayCN(date)}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
 }
 
 /**

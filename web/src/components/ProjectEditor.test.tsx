@@ -19,6 +19,11 @@ function routes() {
   }
 }
 
+/** Step one of a new project: pick 养成 so the full form appears. */
+async function pickBuild() {
+  await userEvent.click(screen.getByRole('button', { name: /我要养成一个习惯/ }))
+}
+
 describe('ProjectEditor', () => {
   it('rejects an empty name without calling the server', async () => {
     const fetchMock = stubFetch(routes())
@@ -27,6 +32,7 @@ describe('ProjectEditor', () => {
         <ProjectEditor projectId="new" />
       </AppProvider>,
     )
+    await pickBuild()
     await userEvent.click(screen.getByText('创建项目'))
     expect(await screen.findByText('请填写项目名称')).toBeInTheDocument()
     expect(callTo(fetchMock, '/projects', 'POST')).toBeUndefined()
@@ -39,6 +45,7 @@ describe('ProjectEditor', () => {
         <ProjectEditor projectId="new" />
       </AppProvider>,
     )
+    await pickBuild()
 
     await userEvent.type(screen.getByLabelText('名称'), '晨跑')
     // The start date defaults to the server's day, not the device clock;
@@ -65,6 +72,7 @@ describe('ProjectEditor', () => {
         <ProjectEditor projectId="new" />
       </AppProvider>,
     )
+    await pickBuild()
     await userEvent.type(screen.getByLabelText('名称'), '力量')
     await userEvent.click(screen.getByText('每周几'))
     // Default selection is Mon/Wed/Fri; clear all three.
@@ -75,13 +83,14 @@ describe('ProjectEditor', () => {
     expect(await screen.findByText('至少选择一天')).toBeInTheDocument()
   })
 
-  it('starts a new project with an unused random ink', () => {
+  it('starts a new project with an unused random ink', async () => {
     stubFetch(routes())
     const { container } = render(
       <AppProvider initial={adminBootstrap}>
         <ProjectEditor projectId="new" />
       </AppProvider>,
     )
+    await pickBuild()
     const trigger = container.querySelector('.appearance-trigger')
     expect(trigger?.getAttribute('data-ink')).not.toBe('teal')
   })
@@ -93,6 +102,7 @@ describe('ProjectEditor', () => {
         <ProjectEditor projectId="new" />
       </AppProvider>,
     )
+    await pickBuild()
 
     await userEvent.click(screen.getByRole('button', { name: /图标与颜色/ }))
     const dialog = await screen.findByRole('dialog', { name: '图标与颜色' })
@@ -116,6 +126,38 @@ describe('ProjectEditor', () => {
     expect(screen.getByLabelText('名称')).toHaveValue('阅读')
     expect(screen.getByLabelText('每天目标')).toHaveValue(30)
     expect(screen.getByText('保存修改')).toBeInTheDocument()
+    // Templates are for new projects only: an edit must not be overwritten.
+    expect(screen.queryByRole('group', { name: '常用模板' })).not.toBeInTheDocument()
+  })
+
+  it('fills the form from a template in one tap', async () => {
+    stubFetch(routes())
+    render(
+      <AppProvider initial={adminBootstrap}>
+        <ProjectEditor projectId="new" />
+      </AppProvider>,
+    )
+    await pickBuild()
+    await userEvent.click(screen.getByRole('button', { name: /喝水/ }))
+
+    expect(screen.getByLabelText('名称')).toHaveValue('喝水')
+    expect(screen.getByLabelText('每天目标')).toHaveValue(8)
+    expect(screen.getByLabelText('单位')).toHaveValue('杯')
+  })
+
+  it('offers the guard templates for the abstain direction', async () => {
+    stubFetch(routes())
+    render(
+      <AppProvider initial={adminBootstrap}>
+        <ProjectEditor projectId="new" />
+      </AppProvider>,
+    )
+    await userEvent.click(screen.getByRole('button', { name: /我要戒除一个习惯/ }))
+
+    await userEvent.click(screen.getByRole('button', { name: /熬夜/ }))
+    // The template's lapse question lands in the supplement prompt field.
+    expect(screen.getByLabelText('破戒原因提示（可选）')).toHaveValue('是什么让你熬夜？')
+    expect(screen.getByLabelText('名称')).toHaveValue('熬夜')
   })
 
   it('saves a custom supplement prompt', async () => {
@@ -125,6 +167,7 @@ describe('ProjectEditor', () => {
         <ProjectEditor projectId="new" />
       </AppProvider>,
     )
+    await pickBuild()
 
     await userEvent.type(screen.getByLabelText('名称'), '准时睡觉')
     await userEvent.type(screen.getByLabelText('补充说明提示（可选）'), '什么时候睡的？睡了多久？')
@@ -148,6 +191,7 @@ describe('ProjectEditor', () => {
         <ProjectEditor projectId="new" />
       </AppProvider>,
     )
+    await pickBuild()
 
     await userEvent.type(screen.getByLabelText('名称'), '跑步')
 
@@ -172,6 +216,42 @@ describe('ProjectEditor', () => {
     await waitFor(() => {
       const post = callTo(fetchMock, '/projects', 'POST')
       expect(post?.body).toMatchObject({ postrequisites: ['p-1'], prerequisites: [] })
+    })
+  })
+
+  it('asks the direction first and hides the form until chosen', () => {
+    stubFetch(routes())
+    render(
+      <AppProvider initial={adminBootstrap}>
+        <ProjectEditor projectId="new" />
+      </AppProvider>,
+    )
+    expect(screen.getByRole('button', { name: /我要养成一个习惯/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /我要戒除一个习惯/ })).toBeInTheDocument()
+    expect(screen.queryByLabelText('名称')).not.toBeInTheDocument()
+  })
+
+  it('adapts the form for the abstain direction', async () => {
+    const fetchMock = stubFetch(routes())
+    render(
+      <AppProvider initial={adminBootstrap}>
+        <ProjectEditor projectId="new" />
+      </AppProvider>,
+    )
+
+    await userEvent.click(screen.getByRole('button', { name: /我要戒除一个习惯/ }))
+    // The supplement prompt becomes a lapse question; the target field is
+    // gone because a bad habit has no target to reach.
+    expect(screen.getByLabelText('破戒原因提示（可选）')).toBeInTheDocument()
+    expect(screen.queryByLabelText(/目标/)).not.toBeInTheDocument()
+
+    await userEvent.type(screen.getByLabelText('名称'), '不熬夜')
+    await userEvent.click(screen.getByText('创建项目'))
+
+    await waitFor(() => {
+      const post = callTo(fetchMock, '/projects', 'POST')
+      expect(post).toBeDefined()
+      expect(post?.body).toMatchObject({ name: '不熬夜', nature: 'bad', mode: 'check' })
     })
   })
 })
